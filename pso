@@ -1,0 +1,33 @@
+# 05_water_supply_pso.py 
+"""Minimize water delivery cost for a model supply network using PSO.""" import random 
+ 
+DEMANDS = (40.0, 35.0, 25.0)  # cubic metres per day 
+CAPACITY = (55.0, 75.0) 
+UNIT_COST = ((0.28, 0.44, 0.63), (0.55, 0.36, 0.41)) 
+ 
+ 
+def decode(position): 
+    lower = max(0.0, sum(DEMANDS) - CAPACITY[1]) 
+    source_a = [fraction * demand for fraction, demand in zip(position, DEMANDS)]     total = sum(source_a)     if total > CAPACITY[0]:         source_a = [flow * CAPACITY[0] / total for flow in source_a]     elif total < lower:         source_a = [flow + (demand - flow) * (lower - total) / (sum(DEMANDS) - total)                     for flow, demand in zip(source_a, DEMANDS)]     source_b = [demand - flow for demand, flow in zip(DEMANDS, source_a)]     return source_a, source_b 
+ 
+ 
+def cost(position): 
+    return sum(rate * flow for rates, flows in zip(UNIT_COST, decode(position))                for rate, flow in zip(rates, flows)) 
+ 
+ 
+def optimize(rng, size=35, iterations=100): 
+    dimensions = len(DEMANDS) 
+    positions = [[rng.random() for _ in DEMANDS] for _ in range(size)]     velocities = [[rng.uniform(-0.2, 0.2) for _ in DEMANDS] for _ in range(size)]     personal_bests = [position.copy() for position in positions]     global_best = min(personal_bests, key=cost)     for _ in range(iterations):         for i, position in enumerate(positions):             for d in range(dimensions):                 velocity = (0.65 * velocities[i][d] 
+                            + 1.55 * rng.random() * (personal_bests[i][d] - position[d])                             + 1.55 * rng.random() * (global_best[d] - position[d]))                 velocities[i][d] = velocity                 position[d] = min(1.0, max(0.0, position[d] + velocity))             if cost(position) < cost(personal_bests[i]): 
+                personal_bests[i] = position.copy()         global_best = min(personal_bests, key=cost)     return global_best 
+ 
+ 
+if __name__ == "__main__": 
+    best = optimize(random.Random(42))     source_a, source_b = decode(best)     for zone, (a, b) in enumerate(zip(source_a, source_b), start=1):         print(f"Zone {zone}: source A {a:.2f}, source B {b:.2f}, total {a + b:.2f} m3/day")     print(f"Source totals: {sum(source_a):.2f} and {sum(source_b):.2f} m3/day")     print(f"Daily delivery cost: {cost(best):.2f}") 
+ 
+Output: 
+Zone 1: source A 40.00, source B 0.00, total 40.00 m3/day 
+Zone 2: source A 0.00, source B 35.00, total 35.00 m3/day 
+Zone 3: source A 0.00, source B 25.00, total 25.00 m3/day 
+Source totals: 40.00 and 60.00 m3/day 
+Daily delivery cost: 34.05 
