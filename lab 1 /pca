@@ -1,0 +1,44 @@
+# 06_smart_irrigation_parallel_cellular.py 
+"""Allocate a limited irrigation budget with parallel cellular optimization.""" import argparse import random 
+from concurrent.futures import ProcessPoolExecutor 
+ 
+# Each entry holds zone name, current moisture, target moisture, and gain per m3. 
+ZONES = (("North", 18, 27, 1.4), ("East", 22, 28, 1.1),          ("South", 16, 26, 1.6), ("West", 23, 28, 1.2)) 
+BUDGET = 17.0  # m3 
+GRID_SIZE = 5 
+ 
+ 
+def repair(candidate): 
+    limits = [(target - current) / gain for _, current, target, gain in ZONES]     allocation = [max(0.0, min(limit, value)) for limit, value in zip(limits, candidate)]     total = sum(allocation) 
+    return tuple(value * BUDGET / total for value in allocation) if total > BUDGET else tuple(allocation) 
+ 
+ 
+def cost(allocation): 
+    return sum((target - current - gain * amount) ** 2 
+               for (_, current, target, gain), amount in zip(ZONES, allocation)) 
+ 
+ 
+def advance_cell(job): 
+    current, neighbors, seed, mutation = job     rng = random.Random(seed) 
+    leader = min((current, *neighbors), key=cost) 
+    proposal = repair([x + rng.random() * (y - x) + rng.gauss(0, mutation)                        for x, y in zip(current, leader)])     return min((current, leader, proposal), key=cost) 
+ 
+ 
+def search(executor, rng, iterations=65): 
+    cell_count = GRID_SIZE ** 2     grid = [repair([rng.uniform(0, 7) for _ in ZONES]) for _ in range(cell_count)]     for iteration in range(iterations): 
+        jobs = []         for i, current in enumerate(grid):             row, col = divmod(i, GRID_SIZE) 
+            coordinates = ((row - 1, col), (row + 1, col), (row, col - 1), (row, col + 1))             neighbors = tuple(grid[(r % GRID_SIZE) * GRID_SIZE + c % GRID_SIZE]                               for r, c in coordinates) 
+            mutation = 1.0 - 0.96 * iteration / max(1, iterations - 1)             jobs.append((current, neighbors, rng.getrandbits(64), mutation))         grid = list(executor.map(advance_cell, jobs, chunksize=5))     return min(grid, key=cost) 
+ 
+ 
+if __name__ == "__main__": 
+    parser = argparse.ArgumentParser(description=__doc__)     parser.add_argument("--workers", type=int, default=2)     args = parser.parse_args()     if args.workers < 1:         parser.error("--workers must be positive")     with ProcessPoolExecutor(max_workers=args.workers) as executor: 
+        best = search(executor, random.Random(42))     for (name, current, target, gain), amount in zip(ZONES, best):         print(f"{name}: {amount:.2f} m3 -> {current + gain * amount:.2f}% "               f"moisture (target {target}%)")     print(f"Total water: {sum(best):.2f} / {BUDGET:.2f} m3")     print(f"Squared moisture shortfall: {cost(best):.3f}") 
+ 
+Output: 
+North: 5.29 m3 -> 25.41% moisture (target 27%) 
+East: 3.65 m3 -> 26.02% moisture (target 28%) 
+South: 5.40 m3 -> 24.64% moisture (target 26%) 
+West: 2.65 m3 -> 26.18% moisture (target 28%) 
+Total water: 17.00 / 17.00 m3 
+Squared moisture shortfall: 11.599 
