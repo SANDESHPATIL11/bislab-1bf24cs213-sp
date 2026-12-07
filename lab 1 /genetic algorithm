@@ -1,0 +1,56 @@
+# 01_portfolio_ga.py 
+"""Find long-only portfolio weights using a genetic algorithm.""" import math 
+import random 
+ 
+from evolution import evolve 
+ 
+ASSETS = ("Equity", "Bonds", "Real estate", "Gold") 
+RETURNS = (0.12, 0.055, 0.09, 0.065) 
+COVARIANCE = ( 
+    (0.0400, 0.0015, 0.0140, 0.0020), 
+    (0.0015, 0.0036, 0.0018, 0.0005), 
+    (0.0140, 0.0018, 0.0256, 0.0010), 
+    (0.0020, 0.0005, 0.0010, 0.0169), 
+) 
+RISK_AVERSION = 3.0 
+ 
+ 
+def weights_from_genes(genes): 
+    total = sum(genes) 
+    return [gene / total for gene in genes] if total else [1 / len(genes)] * len(genes) 
+ 
+ 
+def metrics(weights): 
+    expected_return = sum(weight * rate for weight, rate in zip(weights, RETURNS))     variance = sum(weights[i] * covariance * weights[j] 
+                   for i, row in enumerate(COVARIANCE)                    for j, covariance in enumerate(row))     return expected_return, variance 
+ 
+ 
+def score(genes): 
+    expected_return, variance = metrics(weights_from_genes(genes))     return RISK_AVERSION * variance - expected_return 
+ 
+ 
+if __name__ == "__main__": 
+    best = evolve(random.Random(42), score, len(ASSETS))     weights = weights_from_genes(best)     expected_return, variance = metrics(weights)     for asset, weight in zip(ASSETS, weights):         print(f"{asset:12} {weight:7.2%}")     print(f"Expected annual return: {expected_return:.2%}")     print(f"Annual volatility: {math.sqrt(variance):.2%}") 
+ 
+ 
+# evolution.py (save as a separate file) 
+"""Shared evolutionary operators for numeric chromosomes.""" 
+ 
+def evolve(rng, score, gene_count, population_size=60, generations=120): 
+    population = [[rng.random() for _ in range(gene_count)]                   for _ in range(population_size)]     for _ in range(generations):         ranked = sorted([(score(genes), genes) for genes in population],                         key=lambda item: item[0]) 
+ 
+        def parent(): 
+            return min(rng.sample(ranked, 3), key=lambda item: item[0])[1] 
+ 
+        next_population = [ranked[0][1]]         while len(next_population) < population_size: 
+            first, second = parent(), parent()             child = first.copy()             if rng.random() < 0.85:                 cut = rng.randrange(1, gene_count)                 child[cut:] = second[cut:]             for i, gene in enumerate(child):                 if rng.random() < 1 / gene_count: 
+                    child[i] = min(1.0, max(0.0, gene + rng.gauss(0, 0.16)))             next_population.append(child)         population = next_population 
+    return min(population, key=score) 
+ 
+Output: 
+Equity        25.30% 
+Bonds         42.53% 
+Real estate   14.06% 
+Gold          18.10% 
+Expected annual return: 7.82% Annual volatility: 7.82% 
+
