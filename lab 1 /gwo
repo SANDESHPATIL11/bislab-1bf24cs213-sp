@@ -1,0 +1,54 @@
+# 03_diabetes_feature_selection_gwo.py 
+"""Binary feature selection with Grey Wolf Optimizer and a k-NN classifier.""" import argparse import csv import math import random 
+from functools import lru_cache 
+from statistics import fmean, pstdev 
+ 
+FEATURES = ("Glucose", "BMI", "Age", "BloodPressure", "Insulin", "Noise") 
+ 
+ 
+def demo_data(rng): 
+    rows = []     for _ in range(300):         glucose, bmi, age, pressure, insulin, noise = [rng.gauss(0, 1) for _ in FEATURES]         outcome = int(2 * glucose + 1.2 * bmi + 0.5 * age + rng.gauss(0, 0.8) > 0)         rows.append(((105 + 20 * glucose, 27 + 5 * bmi, 45 + 12 * age,                       75 + 9 * pressure, 80 + 15 * insulin, noise), outcome))     return FEATURES, rows 
+ 
+ 
+def load_csv(path):     with open(path, newline="", encoding="utf-8-sig") as source:         reader = csv.DictReader(source)         headers = reader.fieldnames or [] 
+        features = tuple(name for name in headers if name != "Outcome")         if "Outcome" not in headers or not features or len(set(headers)) != len(headers):             raise ValueError("CSV needs unique headers, numeric features and an Outcome column.")         rows = [(tuple(float(row[name]) for name in features), int(row["Outcome"]))                 for row in reader]     if any(label not in (0, 1) or not all(map(math.isfinite, values))            for values, label in rows):         raise ValueError("Features must be finite and Outcome must be 0 or 1.")     return features, rows 
+ 
+ 
+def split_and_scale(rows, rng): 
+    train, validation, test = [], [], []     for label in (0, 1): 
+        group = [row for row in rows if row[1] == label]         if len(group) < 5:             raise ValueError("At least five rows per class are required.")         rng.shuffle(group)         partition = len(group) // 5         test.extend(group[:partition]) 
+        validation.extend(group[partition:2 * partition])         train.extend(group[2 * partition:]) 
+    columns = list(zip(*(values for values, _ in train)))     means = [fmean(col) for col in columns]     scales = [pstdev(col) or 1.0 for col in columns] 
+ 
+    def transform(split):         return [(tuple((x - m) / s for x, m, s in zip(values, means, scales)), label)                 for values, label in split] 
+ 
+    return transform(train), transform(validation), transform(test) 
+ 
+ 
+def balanced_accuracy(train, evaluation, mask): 
+    correct = [0, 0]     totals = [0, 0]     for values, actual in evaluation:         distances = [(sum((values[i] - other[i]) ** 2 for i in mask), label)                      for other, label in train]         distances.sort(key=lambda pair: pair[0]) 
+        predicted = int(sum(label for _, label in distances[:5]) >= 3)         correct[actual] += predicted == actual         totals[actual] += 1 
+    return fmean(count / total for count, total in zip(correct, totals)) 
+ 
+ 
+def select_features(train, validation, count, rng):     def decode(wolf):         return tuple(i for i, value in enumerate(wolf) if value >= 0.5) or (             max(range(count), key=wolf.__getitem__),) 
+ 
+    @lru_cache(maxsize=4096)     def cost(mask): 
+        return 1 - balanced_accuracy(train, validation, mask) + 0.02 * len(mask) / count 
+ 
+    wolves = [[rng.random() for _ in range(count)] for _ in range(14)]     best = decode(wolves[0])     for iteration in range(25):         leaders = sorted(wolves, key=lambda wolf: cost(decode(wolf)))[:3]         candidate = decode(leaders[0])         if cost(candidate) < cost(best):             best = candidate         a = 2 * (1 - iteration / 24)         next_wolves = []         for wolf in wolves:             updated = []             for i, position in enumerate(wolf):                 estimates = []                 for leader in leaders:                     attraction = a * (2 * rng.random() - 1) 
+                    distance = abs(2 * rng.random() * leader[i] - position)                     estimates.append(leader[i] - attraction * distance)                 updated.append(min(1.0, max(0.0, fmean(estimates))))             next_wolves.append(updated)         wolves = next_wolves     return best 
+ 
+ 
+if __name__ == "__main__": 
+    parser = argparse.ArgumentParser(description=__doc__) 
+    parser.add_argument("--csv", help="Numeric CSV with a binary Outcome column")     args = parser.parse_args()     rng = random.Random(42)     try:         features, rows = load_csv(args.csv) if args.csv else demo_data(rng)         train, validation, test = split_and_scale(rows, rng)     except (OSError, ValueError) as error:         parser.error(str(error))     selected = select_features(train, validation, len(features), rng)     print("Dataset:", args.csv or "synthetic demonstration data")     print("Selected features:", ", ".join(features[i] for i in selected)) 
+    print(f"Validation balanced accuracy: {balanced_accuracy(train, validation, selected):.2%}")     print(f"Test balanced accuracy: {balanced_accuracy(train, test, selected):.2%}")     print(f"Test accuracy baseline (all features, balanced): " 
+          f"{balanced_accuracy(train, test, tuple(range(len(features)))):.2%}") 
+ 
+Output: 
+Dataset: synthetic demonstration data 
+Selected features: Glucose, BMI, Age, Noise 
+Validation balanced accuracy: 84.77% 
+Test balanced accuracy: 81.32% 
+Test accuracy baseline (all features, balanced): 79.66% 
