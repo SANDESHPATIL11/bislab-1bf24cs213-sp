@@ -1,0 +1,26 @@
+"""Find the maximum-power voltage of an illustrative partially shaded PV array.""" import math 
+import random 
+ 
+ 
+def power(voltage): 
+    # Two operating branches approximate the peaks created by partial shading. 
+    unshaded = voltage * 8.2 * max(0.0, 1 - (voltage / 34) ** 8)     shaded = voltage * 4.4 * max(0.0, 1 - (voltage / 62) ** 12)     return max(unshaded, shaded) 
+ 
+ 
+def levy_step(rng, beta=1.5): 
+    sigma = (math.gamma(1 + beta) * math.sin(math.pi * beta / 2) / 
+             (math.gamma((1 + beta) / 2) * beta * 2 ** ((beta - 1) / 2))) ** (1 / beta)     return rng.gauss(0, sigma) / max(abs(rng.gauss(0, 1)), 1e-12) ** (1 / beta) 
+ 
+ 
+def search(rng, nests_count=25, iterations=100, discovery_probability=0.25): 
+    nests = [rng.uniform(0, 62) for _ in range(nests_count)]     best = max(nests, key=power)     for _ in range(iterations):         for voltage in nests.copy():             candidate = min(62.0, max(0.0, voltage + 2 * levy_step(rng)))             index = rng.randrange(nests_count) 
+            if power(candidate) > power(nests[index]):                 nests[index] = candidate         worst = sorted(range(nests_count), key=lambda i: power(nests[i]))         for index in worst[:int(discovery_probability * nests_count)]:             nests[index] = rng.uniform(0, 62)         best = max([best, *nests], key=power)     return best 
+ 
+ 
+if __name__ == "__main__": 
+    voltage = search(random.Random(42))     print(f"Operating voltage: {voltage:.3f} V")     print(f"Maximum modeled output: {power(voltage):.3f} W") 
+ 
+Output: 
+Operating voltage: 50.065 V 
+Maximum modeled output: 203.354 W 
+ 
