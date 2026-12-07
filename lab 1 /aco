@@ -1,0 +1,28 @@
+# 07_solar_farm_drone_inspection_aco.py 
+"""Plan a depot-to-depot inspection tour of sample solar farm waypoints.""" import math 
+import random 
+ 
+# Planar coordinates in meters, with the launch point first. 
+WAYPOINTS = ((0, 0), (45, 25), (90, 25), (135, 25), (180, 25), 
+             (180, 80), (135, 80), (90, 80), (45, 80), (20, 55)) 
+NAMES = ("Depot", *(f"Panel block {n}" for n in range(1, len(WAYPOINTS)))) 
+ 
+ 
+def optimize(rng, ants=30, iterations=100, alpha=1, beta=3, evaporation=0.25): 
+    count = len(WAYPOINTS) 
+    distances = [[math.dist(a, b) for b in WAYPOINTS] for a in WAYPOINTS]     pheromones = [[1.0] * count for _ in WAYPOINTS]     best = (math.inf, [])     for _ in range(iterations): 
+        tours = []         for _ in range(ants): 
+            route = [0]             remaining = list(range(1, count))             while remaining:                 previous = route[-1] 
+                weights = [pheromones[previous][n] ** alpha / distances[previous][n] ** beta                            for n in remaining] 
+                selected = rng.choices(remaining, weights=weights)[0] 
+                route.append(selected)                 remaining.remove(selected)             route.append(0) 
+            length = sum(distances[a][b] for a, b in zip(route, route[1:]))             tours.append((length, route))         best = min(best, min(tours))         for row in pheromones:             for i, level in enumerate(row):                 row[i] = max(1e-12, level * (1 - evaporation))         for length, route in tours:             amount = 100 / length             for a, b in zip(route, route[1:]):                 pheromones[a][b] += amount                 pheromones[b][a] += amount     return best 
+ 
+ 
+if __name__ == "__main__": 
+    length, route = optimize(random.Random(42))     print(" -> ".join(NAMES[node] for node in route))     print(f"Modeled flight distance: {length:.2f} m") 
+ 
+Output: 
+Depot -> Panel block 1 -> Panel block 2 -> Panel block 3 -> Panel block 4 -> Panel block 5 -> 
+Panel block 6 -> Panel block 7 -> Panel block 8 -> Panel block 9 -> Depot 
+Modeled flight distance: 470.36 m 
