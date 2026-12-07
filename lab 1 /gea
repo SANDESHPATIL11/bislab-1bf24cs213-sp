@@ -1,0 +1,57 @@
+
+
+ 
+# 02_battery_charging_gea.py 
+"""Evolve genes that express a feasible hourly charging schedule.""" import random 
+ 
+from evolution import evolve 
+ 
+PRICES = (0.32, 0.29, 0.20, 0.14, 0.12, 0.13, 0.19, 0.35) 
+ENERGY_NEEDED = 16.0  # kWh added to the battery 
+EFFICIENCY = 0.90 
+MAX_POWER = 4.0  # kW in each one-hour slot 
+DEGRADATION = 0.018  # illustrative penalty on squared charging power 
+ 
+ 
+def express(genes): 
+    """Translate genes into preferred hourly power, then meet the energy target."""     schedule = [gene * MAX_POWER for gene in genes]     target = ENERGY_NEEDED / EFFICIENCY     current = sum(schedule)     if current >= target:         return [power * target / current for power in schedule]     spare = len(genes) * MAX_POWER - current 
+    return [power + (MAX_POWER - power) * (target - current) / spare             for power in schedule] 
+ 
+ 
+def electricity_cost(schedule): 
+    return sum(price * power for price, power in zip(PRICES, schedule)) 
+ 
+ 
+def score(genes): 
+    schedule = express(genes) 
+    return electricity_cost(schedule) + DEGRADATION * sum(p ** 2 for p in schedule) 
+ 
+ 
+if __name__ == "__main__":     best = evolve(random.Random(42), score, len(PRICES))     schedule = express(best)     for hour, (price, power) in enumerate(zip(PRICES, schedule), start=1):         print(f"Slot {hour}: {power:.3f} kW at {price:.2f} per kWh")     print(f"Energy added to battery: {sum(schedule) * EFFICIENCY:.2f} kWh")     print(f"Electricity cost: {electricity_cost(schedule):.2f}")     print(f"Cost including wear penalty: {score(best):.2f}") 
+ 
+ 
+# evolution.py (save as a separate file) 
+"""Shared evolutionary operators for numeric chromosomes.""" 
+ 
+def evolve(rng, score, gene_count, population_size=60, generations=120):     population = [[rng.random() for _ in range(gene_count)]                   for _ in range(population_size)]     for _ in range(generations):         ranked = sorted([(score(genes), genes) for genes in population],                         key=lambda item: item[0]) 
+ 
+        def parent(): 
+            return min(rng.sample(ranked, 3), key=lambda item: item[0])[1] 
+ 
+        next_population = [ranked[0][1]]         while len(next_population) < population_size: 
+            first, second = parent(), parent()             child = first.copy()             if rng.random() < 0.85:                 cut = rng.randrange(1, gene_count)                 child[cut:] = second[cut:]             for i, gene in enumerate(child):                 if rng.random() < 1 / gene_count: 
+                    child[i] = min(1.0, max(0.0, gene + rng.gauss(0, 0.16)))             next_population.append(child)         population = next_population 
+    return min(population, key=score) 
+ 
+Output: 
+Slot 1: 0.000 kW at 0.32 per kWh 
+Slot 2: 0.216 kW at 0.29 per kWh 
+Slot 3: 2.595 kW at 0.20 per kWh 
+Slot 4: 4.000 kW at 0.14 per kWh 
+Slot 5: 4.000 kW at 0.12 per kWh 
+Slot 6: 4.000 kW at 0.13 per kWh 
+Slot 7: 2.966 kW at 0.19 per kWh 
+Slot 8: 0.000 kW at 0.35 per kWh 
+Energy added to battery: 16.00 kWh 
+Electricity cost: 2.71 
+Cost including wear penalty: 3.85 
